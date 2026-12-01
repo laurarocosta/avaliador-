@@ -7,7 +7,8 @@ import { calcular, num, type Resultado } from '@/lib/calculo';
 import { brl, normalizarPlaca, pct } from '@/lib/formato';
 import { ITENS_CHECKLIST, type Avaliacao, type Checklist, type DadosAvaliacao, type Foto } from '@/lib/tipos';
 import FipeBusca, { consultar, paraEscolha, type EscolhaFipe } from './FipeBusca';
-import type { PrecoFipe } from '@/lib/fipe/rotas';
+import type { Opcao, PrecoFipe } from '@/lib/fipe/rotas';
+import { escolherAnoFipe, placaValida, type DadosPlaca, type VersaoFipePlaca } from '@/lib/placa/placa';
 
 type CampoNum =
   | 'ano'
@@ -30,6 +31,7 @@ type Form = {
   codigo_fipe: string | null;
   fipe_ano_codigo: string | null;
   fipe_mes: string | null;
+  dados_placa: DadosPlaca | null;
 } & Record<CampoNum, string>;
 
 const OPCIONAIS: CampoNum[] = ['ano', 'km', 'fipe', 'preco_venda', 'valor_pedido'];
@@ -45,6 +47,7 @@ function paraForm(a: Avaliacao | null): Form {
     codigo_fipe: a?.codigo_fipe ?? null,
     fipe_ano_codigo: a?.fipe_ano_codigo ?? null,
     fipe_mes: a?.fipe_mes ?? null,
+    dados_placa: a?.dados_placa ?? null,
     ano: s(a?.ano),
     km: s(a?.km),
     fipe: s(a?.fipe),
@@ -77,6 +80,7 @@ function paraDados(f: Form): DadosAvaliacao {
     codigo_fipe: f.codigo_fipe,
     fipe_ano_codigo: f.fipe_ano_codigo,
     fipe_mes: f.fipe_mes,
+    dados_placa: f.dados_placa,
     preco_venda: opc('preco_venda'),
     valor_pedido: opc('valor_pedido'),
     despesa_documentacao: num(f.despesa_documentacao),
@@ -193,6 +197,69 @@ export default function FormAvaliacao({
       setMsg({ tipo: 'erro', texto: err instanceof Error ? err.message : 'Falha ao consultar a FIPE.' });
     } finally {
       setAtualizandoFipe(false);
+    }
+  }
+
+  const [buscandoPlaca, setBuscandoPlaca] = useState(false);
+  const [avisoPlaca, setAvisoPlaca] = useState('');
+
+  async function aplicarVersao(d: DadosPlaca, v: VersaoFipePlaca) {
+    setBuscandoPlaca(true);
+    try {
+      // Acha o código de ano da FIPE para trazer o valor do mês atual e permitir "Atualizar valor FIPE" depois
+      const anos = await consultar<Opcao[]>(`carros/codigo/${v.codigoFipe}/anos`);
+      const anoCodigo = escolherAnoFipe(anos, d.ano, d.combustivel);
+      if (anoCodigo) {
+        const p = await consultar<PrecoFipe>(`carros/codigo/${v.codigoFipe}/anos/${anoCodigo}`);
+        aplicarFipe(paraEscolha(p, anoCodigo));
+        return;
+      }
+    } catch {
+      // segue com o valor que veio junto da placa
+    } finally {
+      setBuscandoPlaca(false);
+    }
+    setF((x) => ({
+      ...x,
+      modelo: `${d.marca} ${v.modelo}`.trim(),
+      ano: d.ano ? String(d.ano) : x.ano,
+      fipe: v.valor ? String(v.valor) : x.fipe,
+      codigo_fipe: v.codigoFipe,
+      fipe_ano_codigo: null,
+      fipe_mes: null,
+    }));
+  }
+
+  async function buscarPlaca(forcar = false) {
+    if (!placaValida(f.placa)) {
+      setAvisoPlaca('Digite a placa completa: ABC1234 ou ABC1D23.');
+      return;
+    }
+    setAvisoPlaca('');
+    setBuscandoPlaca(true);
+    try {
+      const r = await fetch(`/api/placa/${f.placa}${forcar ? '?forcar=1' : ''}`);
+      const corpo = (await r.json().catch(() => ({}))) as {
+        erro?: string;
+        dados?: DadosPlaca;
+        origem?: string;
+        cota?: { limite: number | null; restante: number | null } | null;
+      };
+      if (!r.ok || !corpo.dados) throw new Error(corpo.erro ?? 'Falha na consulta de placa.');
+      const d = corpo.dados;
+      setF((x) => ({
+        ...x,
+        dados_placa: d,
+        modelo: x.modelo || `${d.marca} ${d.modelo}`.trim(),
+        ano: d.ano ? String(d.ano) : x.ano,
+      }));
+      const cota = corpo.cota?.restante != null ? ` Consultas de placa restantes no mês: ${corpo.cota.restante}.` : '';
+      setAvisoPlaca((corpo.origem === 'cache' ? 'Dados guardados de uma consulta anterior (não gastou cota).' : 'Placa consultada.') + cota);
+      if (d.versoesFipe.length === 1) await aplicarVersao(d, d.versoesFipe[0]);
+    } catch (e) {
+      setAvisoPlaca(e instanceof Error ? e.message : 'Falha na consulta de placa.');
+    } finally {
+      setBuscandoPlaca(false);
     }
   }
 
@@ -318,6 +385,50 @@ export default function FormAvaliacao({
                 </div>
                 <input id="placa" value={f.placa} onChange={set('placa')} maxLength={7} autoComplete="off" placeholder="ABC1D23" />
               </div>
+              <div className="acts" style={{ marginTop: 10 }}>
+                <button type="button" className="btn small" onClick={() => buscarPlaca()} disabled={buscandoPlaca || !placaValida(f.placa)}>
+                  {buscandoPlaca ? 'Consultando…' : 'Buscar dados pela placa'}
+                </button>
+              </div>
+              {avisoPlaca && (
+                <p className="note" role="status" style={{ margin: '8px 0 0' }}>
+                  {avisoPlaca}
+                </p>
+              )}
+              {f.dados_placa && f.dados_placa.placa === f.placa && (
+                <div className="fipe" style={{ marginTop: 10, marginBottom: 0 }}>
+                  <p style={{ color: 'var(--ink)', fontSize: 15 }}>
+                    <b>
+                      {f.dados_placa.marca} {f.dados_placa.modelo}
+                    </b>{' '}
+                    · {f.dados_placa.anoTexto || '—'} · {f.dados_placa.cor || 'cor não informada'} · {f.dados_placa.combustivel}
+                    {f.dados_placa.potencia ? ` · ${f.dados_placa.potencia}` : ''}
+                    <br />
+                    {f.dados_placa.municipio}/{f.dados_placa.uf}
+                    {f.dados_placa.chassiFinal ? ` · chassi final ${f.dados_placa.chassiFinal}` : ''}
+                    {f.dados_placa.importado ? ' · importado' : ''}
+                  </p>
+                  {f.dados_placa.versoesFipe.length > 1 && (
+                    <>
+                      <p>Mais de uma versão na FIPE. Escolha a do carro:</p>
+                      {f.dados_placa.versoesFipe.map((v) => (
+                        <button
+                          key={v.codigoFipe}
+                          type="button"
+                          className="chip"
+                          aria-pressed={f.codigo_fipe === v.codigoFipe}
+                          disabled={buscandoPlaca}
+                          onClick={() => aplicarVersao(f.dados_placa!, v)}
+                          style={{ gridColumn: '1 / -1', textAlign: 'left' }}
+                        >
+                          {v.modelo} · {v.valorTexto}
+                        </button>
+                      ))}
+                    </>
+                  )}
+                  {!f.dados_placa.versoesFipe.length && <p>A placa não trouxe versão FIPE. Use “Buscar na Tabela FIPE” abaixo.</p>}
+                </div>
+              )}
             </div>
             <div className="wide">
               <button type="button" className="btn ghost small" onClick={() => setVerFipe((x) => !x)} aria-expanded={verFipe}>

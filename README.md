@@ -7,7 +7,7 @@ App web (PWA) para lojas de seminovos: avaliar carros com checklist e fotos, cal
 ## Rodando pela primeira vez
 
 1. **Crie o projeto no Supabase** em https://supabase.com (o plano gratuito basta).
-2. **Crie o banco:** no painel, abra *SQL Editor* e rode, nesta ordem, `supabase/migrations/0001_schema.sql` e `supabase/migrations/0002_fipe.sql`.
+2. **Crie o banco:** no painel, abra *SQL Editor* e rode, nesta ordem, `supabase/migrations/0001_schema.sql` `supabase/migrations/0002_fipe.sql` e `supabase/migrations/0003_placa.sql`.
 3. **Configure o login:** em *Authentication > URL Configuration*, coloque `http://localhost:3000` em *Site URL* e adicione `http://localhost:3000/auth/callback` em *Redirect URLs*.
    - Para testar mais rápido, desligue *Confirm email* em *Authentication > Providers > Email*. Assim a conta já entra sem precisar confirmar.
 4. **Variáveis de ambiente:**
@@ -50,6 +50,8 @@ lib/
   calculo.test.ts        testes
   fipe/rotas.ts          rotas da API FIPE, validação e normalização (código puro, testado)
   fipe/cliente.ts        consulta à FIPE com cache no Supabase e fallback
+  placa/placa.ts         validação de placa e normalização da resposta (testado)
+  placa/cliente.ts       consulta de placa com cache de 180 dias e leitura da cota
   supabase/              clientes para browser, servidor e middleware
 supabase/migrations/     esquema, segurança (RLS), storage e funções
 ```
@@ -104,6 +106,32 @@ Erros vêm como `{ "erro": "mensagem" }`, com status `400` (rota ou parâmetro i
 Se a FIPE cair ou o limite estourar, a API devolve o último valor guardado, mesmo vencido. Sem a service role, o app usa o cache do próprio Next.js.
 
 **No app.** Na avaliação, "Buscar na Tabela FIPE" permite procurar por modelo ou pelo código FIPE, mostra os últimos meses de preço e salva o código e o mês junto com a avaliação. Depois, o botão "Atualizar valor FIPE" refaz a consulta com um toque.
+
+## Consulta de placa
+
+Na avaliação, digite a placa e toque em **Buscar dados pela placa**. O app preenche marca, modelo, ano e cor, mostra cidade/UF, combustível e o final do chassi, e traz a versão FIPE com o valor do mês. Se a placa tiver mais de uma versão FIPE, aparece a lista para escolher. Os dados ficam salvos junto com a avaliação, no campo `dados_placa`.
+
+Rota: `GET /api/placa/{placa}`. Aceita placa antiga ou Mercosul e exige login e loja. Com `?forcar=1`, ignora o cache.
+```json
+{
+  "dados": { "placa": "ABC1234", "marca": "Volkswagen", "modelo": "SANTANA CG", "ano": 1986, "anoTexto": "1986",
+             "cor": "Vermelha", "combustivel": "Álcool", "potencia": "94 cv", "municipio": "LOBATO", "uf": "PR",
+             "importado": false, "chassiFinal": "P246344", "segmento": "Auto",
+             "versoesFipe": [{ "codigoFipe": "005102-0", "modelo": "Santana CS/CD/CG", "valor": 8848, "valorTexto": "R$ 8.848,00" }],
+             "consultadoEm": "2026-12-01T12:00:00.000Z" },
+  "origem": "consulta",
+  "cota": { "limite": 10, "restante": 9 }
+}
+```
+
+**Fonte e cota.** A consulta usa o endpoint de placas da API FIPE (`/api/v2/plates/{placa}`), que ainda está em fase de testes (*Alpha*). A cota mensal é pequena:
+- 5 consultas sem token;
+- 10 com o token gratuito (`FIPE_TOKEN`);
+- 500 no plano pago de fipe.api.br.
+
+Por isso cada placa consultada fica guardada por 180 dias na tabela `fipe_cache`, e consultar de novo a mesma placa não gasta cota. Isso exige `SUPABASE_SERVICE_ROLE_KEY`.
+
+**Não inclui** débitos, multas, roubo/furto nem leilão. Esses dados vêm de serviços pagos por consulta (por exemplo, consultadeplaca.net). O código está separado em `lib/placa/`, então trocar ou somar outro fornecedor fica fácil.
 
 ## Segurança
 

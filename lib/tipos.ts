@@ -1,3 +1,5 @@
+import type { DadosPlaca } from './placa/placa';
+
 export const ITENS_CHECKLIST = [
   { chave: 'lataria', rotulo: 'Lataria e pintura' },
   { chave: 'vidros', rotulo: 'Para-brisa e vidros' },
@@ -39,6 +41,7 @@ export type Avaliacao = {
   codigo_fipe: string | null;
   fipe_ano_codigo: string | null;
   fipe_mes: string | null;
+  dados_placa: DadosPlaca | null;
   preco_venda: number | null;
   valor_pedido: number | null;
   checklist: Checklist;
@@ -69,6 +72,7 @@ export type DadosAvaliacao = Pick<
   | 'codigo_fipe'
   | 'fipe_ano_codigo'
   | 'fipe_mes'
+  | 'dados_placa'
   | 'preco_venda'
   | 'valor_pedido'
   | 'checklist'

@@ -15,6 +15,7 @@ const base: Avaliacao = {
   codigo_fipe: null,
   fipe_ano_codigo: null,
   fipe_mes: null,
+  dados_placa: null,
   preco_venda: 69900,
   valor_pedido: 52000,
   checklist: { pneus: { reparo: true, custo: 1200 }, lataria: { reparo: true, custo: 800 }, motor: { reparo: false, custo: 5000 } },

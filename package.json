@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test lib/calculo.test.ts lib/fipe/rotas.test.ts lib/placa/placa.test.ts"
+    "test": "tsx --test lib/calculo.test.ts lib/fipe/rotas.test.ts lib/placa/placa.test.ts lib/placa/casamento.test.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.5.2",

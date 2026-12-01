@@ -9,6 +9,7 @@ import { ITENS_CHECKLIST, type Avaliacao, type Checklist, type DadosAvaliacao, t
 import FipeBusca, { consultar, paraEscolha, type EscolhaFipe } from './FipeBusca';
 import type { Opcao, PrecoFipe } from '@/lib/fipe/rotas';
 import { escolherAnoFipe, placaValida, type DadosPlaca, type VersaoFipePlaca } from '@/lib/placa/placa';
+import type { AlternativaFipe, SugestaoFipe } from '@/lib/placa/sugerir';
 
 type CampoNum =
   | 'ano'
@@ -202,6 +203,21 @@ export default function FormAvaliacao({
 
   const [buscandoPlaca, setBuscandoPlaca] = useState(false);
   const [avisoPlaca, setAvisoPlaca] = useState('');
+  const [alternativas, setAlternativas] = useState<AlternativaFipe[]>([]);
+  const [modeloEscolhido, setModeloEscolhido] = useState<string | null>(null);
+
+  async function aplicarAlternativa(a: AlternativaFipe) {
+    setBuscandoPlaca(true);
+    try {
+      const p = await consultar<PrecoFipe>(`carros/marcas/${a.marcaCodigo}/modelos/${a.modeloCodigo}/anos/${a.anoCodigo}`);
+      aplicarFipe(paraEscolha(p, a.anoCodigo));
+      setModeloEscolhido(a.modeloCodigo);
+    } catch (e) {
+      setAvisoPlaca(e instanceof Error ? e.message : 'Falha ao consultar a FIPE.');
+    } finally {
+      setBuscandoPlaca(false);
+    }
+  }
 
   async function aplicarVersao(d: DadosPlaca, v: VersaoFipePlaca) {
     setBuscandoPlaca(true);
@@ -244,6 +260,7 @@ export default function FormAvaliacao({
         dados?: DadosPlaca;
         origem?: string;
         cota?: { limite: number | null; restante: number | null } | null;
+        sugestao?: SugestaoFipe | null;
       };
       if (!r.ok || !corpo.dados) throw new Error(corpo.erro ?? 'Falha na consulta de placa.');
       const d = corpo.dados;
@@ -255,7 +272,14 @@ export default function FormAvaliacao({
       }));
       const cota = corpo.cota?.restante != null ? ` Consultas de placa restantes no mês: ${corpo.cota.restante}.` : '';
       setAvisoPlaca((corpo.origem === 'cache' ? 'Dados guardados de uma consulta anterior (não gastou cota).' : 'Placa consultada.') + cota);
+      setAlternativas([]);
+      setModeloEscolhido(null);
       if (d.versoesFipe.length === 1) await aplicarVersao(d, d.versoesFipe[0]);
+      else if (!d.versoesFipe.length && corpo.sugestao) {
+        aplicarFipe(paraEscolha(corpo.sugestao.preco, corpo.sugestao.anoCodigo));
+        setAlternativas(corpo.sugestao.alternativas);
+        setModeloEscolhido(corpo.sugestao.escolhida.modeloCodigo);
+      }
     } catch (e) {
       setAvisoPlaca(e instanceof Error ? e.message : 'Falha na consulta de placa.');
     } finally {
@@ -426,7 +450,30 @@ export default function FormAvaliacao({
                       ))}
                     </>
                   )}
-                  {!f.dados_placa.versoesFipe.length && <p>A placa não trouxe versão FIPE. Use “Buscar na Tabela FIPE” abaixo.</p>}
+                  {!f.dados_placa.versoesFipe.length &&
+                    (alternativas.length ? (
+                      <>
+                        <p>
+                          Versão FIPE escolhida pela descrição da placa
+                          {f.fipe ? ` (${brl(num(f.fipe))})` : ''}. Não é essa? Toque na certa:
+                        </p>
+                        {alternativas.map((a) => (
+                          <button
+                            key={`${a.modeloCodigo}-${a.anoCodigo}`}
+                            type="button"
+                            className="chip"
+                            aria-pressed={modeloEscolhido === a.modeloCodigo}
+                            disabled={buscandoPlaca}
+                            onClick={() => aplicarAlternativa(a)}
+                            style={{ gridColumn: '1 / -1', textAlign: 'left' }}
+                          >
+                            {a.nome} · {a.anoCodigo.split('-')[0]}
+                          </button>
+                        ))}
+                      </>
+                    ) : (
+                      <p>Não achei a versão FIPE desta placa. Use “Buscar na Tabela FIPE” abaixo.</p>
+                    ))}
                 </div>
               )}
             </div>
